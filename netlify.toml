@@ -1,0 +1,5 @@
+# Netlify hosting settings. The site is plain HTML files with no build step, so Netlify publishes
+# this folder as it is.
+[build]
+  publish = "."
+  command = ""

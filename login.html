@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Intentions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..700&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+<script src="vendor/supabase-2.119.0.js"></script>
+<script src="auth.js"></script>
+<style>
+.tabs { display: flex; gap: 6px; margin-bottom: 18px; background: var(--paper); border-radius: 999px; padding: 4px; }
+.tabs button { flex: 1; border: 0; background: transparent; color: var(--mute); font: inherit; font-weight: 600; padding: 8px 10px; border-radius: 999px; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.wrap { max-width: 480px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <span class="brand">Intentions</span>
+  </header>
+
+  <main>
+    <section id="off" hidden>
+      <h1>Sign-in isn’t set up yet</h1>
+      <p class="lede">Fill in <code>config.js</code> with your Supabase project: the steps are in <code>supabase/README.md</code>.</p>
+    </section>
+
+    <section id="out" hidden>
+      <h1>Welcome back</h1>
+      <p class="lede">Sign in to see your intentions. The same account works on the Spanish app.</p>
+      <div class="card">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" id="tabIn" aria-selected="true">Sign in</button>
+          <button type="button" role="tab" id="tabUp" aria-selected="false">Create account</button>
+        </div>
+        <form id="authForm" novalidate>
+          <label for="email">Email</label>
+          <input id="email" type="email" autocomplete="email" required>
+          <label for="password">Password</label>
+          <input id="password" type="password" autocomplete="current-password" minlength="6" required>
+          <button class="btn wide" id="authBtn" type="submit">Sign in</button>
+          <p class="small" id="forgotRow"><button class="link" id="forgot" type="button">Forgot your password?</button></p>
+          <p class="msg" id="authMsg" role="status"></p>
+        </form>
+      </div>
+    </section>
+
+    <section id="reset" hidden>
+      <h1>Choose a new password</h1>
+      <div class="card">
+        <form id="resetForm" novalidate>
+          <label for="newPassword">New password</label>
+          <input id="newPassword" type="password" autocomplete="new-password" minlength="6" required>
+          <button class="btn wide" type="submit">Save password</button>
+          <p class="msg" id="resetMsg" role="status"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const { configured, client, explain, pageUrl } = window.App;
+const $ = id => document.getElementById(id);
+let mode = "in";
+let resetting = false;
+
+function show(id) { for (const s of ["off", "out", "reset"]) $(s).hidden = s !== id; }
+function msg(id, text, kind) { const el = $(id); el.textContent = text; el.className = "msg" + (kind ? " " + kind : ""); }
+function goHome() { location.replace("index.html"); }
+
+function setMode(m) {
+  mode = m;
+  $("tabIn").setAttribute("aria-selected", m === "in");
+  $("tabUp").setAttribute("aria-selected", m === "up");
+  $("authBtn").textContent = m === "in" ? "Sign in" : "Create account";
+  $("password").autocomplete = m === "in" ? "current-password" : "new-password";
+  $("forgotRow").hidden = m !== "in";
+  msg("authMsg", "");
+}
+
+if (!configured) {
+  show("off");
+} else {
+  // Arriving from a password-reset email signs you in with a one-time link and fires PASSWORD_RECOVERY.
+  client.auth.onAuthStateChange((event, session) => {
+    if (event === "PASSWORD_RECOVERY") { resetting = true; show("reset"); }
+    else if (session && !resetting && (event === "SIGNED_IN" || event === "INITIAL_SESSION")) {
+      // Give a recovery event in the same page load a moment to arrive first.
+      setTimeout(() => { if (!resetting) goHome(); }, 50);
+    }
+    else if (!session && !resetting) show("out");
+  });
+}
+
+$("tabIn").onclick = () => setMode("in");
+$("tabUp").onclick = () => setMode("up");
+
+$("authForm").onsubmit = async e => {
+  e.preventDefault();
+  const email = $("email").value.trim(), password = $("password").value;
+  if (!email || !password) return msg("authMsg", "Enter your email and a password.", "bad");
+  if (mode === "up" && password.length < 6) return msg("authMsg", "Use a password of at least 6 characters.", "bad");
+  const btn = $("authBtn");
+  btn.disabled = true;
+  msg("authMsg", mode === "in" ? "Signing in…" : "Creating your account…");
+  try {
+    if (mode === "in") {
+      const { error } = await client.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+    } else {
+      const { data, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: pageUrl("login.html") } });
+      if (error) throw error;
+      if (!data.session) msg("authMsg", "Almost done: we sent a link to " + email + ". Open it, then come back and sign in.", "good");
+    }
+  } catch (err) {
+    msg("authMsg", explain(err), "bad");
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$("forgot").onclick = async () => {
+  const email = $("email").value.trim();
+  if (!email) return msg("authMsg", "Type your email above first, then press this again.", "bad");
+  const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo: pageUrl("login.html") });
+  if (error) msg("authMsg", explain(error), "bad");
+  else msg("authMsg", "We sent a link to " + email + " to choose a new password.", "good");
+};
+
+$("resetForm").onsubmit = async e => {
+  e.preventDefault();
+  const password = $("newPassword").value;
+  if (password.length < 6) return msg("resetMsg", "Use a password of at least 6 characters.", "bad");
+  const { error } = await client.auth.updateUser({ password });
+  if (error) return msg("resetMsg", explain(error), "bad");
+  resetting = false;
+  goHome();
+};
+</script>
+</body>
+</html>
