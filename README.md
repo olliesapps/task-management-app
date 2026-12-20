@@ -1,6 +1,8 @@
 # Intentions
 
-A personal intention / manifestation page. Type a statement and it joins your list. Writing the same
+Live at **https://ollies-intentions.netlify.app**.
+
+A personal intention / manifestation page. Type an intention and it joins your list. Writing the same
 intention again (capitals, punctuation and extra spaces don't matter) adds to its count and raises it
 toward the top, with a colour that grows with it:
 
